@@ -27,7 +27,7 @@ jobs:
 
       - name: Build EXE
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name WatermarkRepairAI --collect-all onnxruntime main_ai.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name WatermarkRepairAI --hidden-import video_ai --collect-all onnxruntime --collect-all easyocr --collect-all imageio_ffmpeg main_ai.py
 
       - name: Upload EXE
         uses: actions/upload-artifact@v4
