@@ -10,7 +10,7 @@ from PIL import Image, ImageTk
 import cv2
 import numpy as np
 
-APP_NAME = "本地 AI 图片修复工具"
+APP_NAME = "本地 AI 图片与视频修复工具"
 MODEL_URL = "https://huggingface.co/sapienkit/LaMa-ONNX/resolve/main/lama_fp32.onnx"
 MODEL_NAME = "lama_fp32.onnx"
 
@@ -114,6 +114,7 @@ class WatermarkTool:
         top = ttk.Frame(root, padding=10)
         top.pack(fill="x")
         ttk.Button(top, text="打开图片", command=self.open_file).pack(side="left")
+        ttk.Button(top, text="视频自动识别水印", command=self.open_video_tool).pack(side="left", padx=8)
         ttk.Button(top, text="清除选区", command=self.clear_selection).pack(side="left", padx=8)
         ttk.Button(top, text="AI 智能修复并保存", command=self.start_process).pack(side="left")
         ttk.Label(top, text="修复引擎：LaMa 本地 AI（CPU）").pack(side="left", padx=16)
@@ -125,6 +126,13 @@ class WatermarkTool:
         self.canvas.bind("<Configure>", lambda e: self.render_preview())
         self.status = tk.StringVar(value="打开图片后，用鼠标拖动框选需要修复的区域。首次修复需联网下载 AI 模型。")
         ttk.Label(root, textvariable=self.status, padding=8, wraplength=950).pack(fill="x")
+
+    def open_video_tool(self):
+        try:
+            from video_ai import VideoWatermarkTool
+            VideoWatermarkTool(self.root, ensure_model, lama_inpaint)
+        except Exception as exc:
+            messagebox.showerror("视频模块无法启动", str(exc))
 
     def set_status(self, value):
         self.root.after(0, lambda v=value: self.status.set(v))
