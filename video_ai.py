@@ -16,10 +16,11 @@ class VideoWatermarkTool:
         self.path = None
         self.reader = None
         self.detections = []
-        self.selected = []
+        self.detecting = False
         bar = ttk.Frame(self.win, padding=10); bar.pack(fill="x")
         ttk.Button(bar, text="打开视频", command=self.open_video).pack(side="left")
-        ttk.Button(bar, text="识别文字水印", command=self.detect).pack(side="left", padx=8)
+        self.detect_button = ttk.Button(bar, text="识别文字水印", command=self.detect)
+        self.detect_button.pack(side="left", padx=8)
         ttk.Button(bar, text="开始修复并导出", command=self.export).pack(side="left")
         self.info = tk.StringVar(value="先打开视频，再点击“识别文字水印”。")
         ttk.Label(self.win, textvariable=self.info, wraplength=720).pack(fill="x", padx=10, pady=8)
@@ -27,6 +28,9 @@ class VideoWatermarkTool:
         ttk.Label(self.win, text="勾选要清除的识别结果（请勿勾选字幕或正常文字）：").pack(anchor="w", padx=10)
         self.listbox = tk.Listbox(self.win, selectmode="multiple", height=9)
         self.listbox.pack(fill="both", expand=True, padx=10, pady=8)
+
+    def set_info(self, text):
+        self.win.after(0, lambda value=text: self.info.set(value))
 
     def open_video(self):
         p = filedialog.askopenfilename(parent=self.win, filetypes=[("视频", "*.mp4 *.mov *.mkv *.avi"), ("所有文件", "*.*")])
@@ -44,36 +48,53 @@ class VideoWatermarkTool:
     def detect(self):
         if not self.path:
             messagebox.showinfo("提示","请先打开视频。",parent=self.win); return
-        self.info.set("正在加载文字识别模型并扫描视频开头片段……首次使用需要联网下载 OCR 模型。")
+        if self.detecting: return
+        self.detecting = True
+        self.detect_button.configure(state="disabled")
+        self.info.set("正在准备 OCR 识别组件……首次使用会联网下载识别模型，下载期间可能需要几分钟。")
         threading.Thread(target=self._detect_worker, daemon=True).start()
 
     def _detect_worker(self):
+        cap = None
         try:
+            self.set_info("正在加载 OCR 程序组件……")
             import easyocr
             if self.reader is None:
-                self.reader=easyocr.Reader(['ch_sim','en'], gpu=False, model_storage_directory=str(Path(os.environ.get("LOCALAPPDATA",str(Path.home()))) / "WatermarkRepair" / "ocr_models"))
-            cap=cv2.VideoCapture(self.path); fps=cap.get(cv2.CAP_PROP_FPS) or 25
+                model_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "WatermarkRepair" / "ocr_models"
+                model_dir.mkdir(parents=True, exist_ok=True)
+                self.set_info("正在检查 OCR 模型；首次使用会下载中文和英文模型，请保持联网。")
+                self.reader = easyocr.Reader(['ch_sim','en'], gpu=False,
+                    model_storage_directory=str(model_dir), download_enabled=True, verbose=True)
+            self.set_info("OCR 模型已加载，正在扫描视频画面……")
+            cap=cv2.VideoCapture(self.path)
             found={}
-            # Sample one frame per second, up to 20 seconds, to discover persistent text overlays.
-            for sec in range(20):
+            # Sample one frame every two seconds, up to 10 seconds, to reduce CPU load.
+            for sec in range(0, 20, 2):
                 cap.set(cv2.CAP_PROP_POS_MSEC, sec*1000)
                 ok, frame=cap.read()
                 if not ok: break
                 h,w=frame.shape[:2]
                 for poly, txt, conf in self.reader.readtext(cv2.cvtColor(frame,cv2.COLOR_BGR2RGB)):
                     if conf < 0.35 or len(txt.strip()) < 1: continue
-                    pts=np.array(poly).astype(int); x1=max(0,int(pts[:,0].min())); y1=max(0,int(pts[:,1].min()))
+                    pts=np.array(poly).astype(int)
+                    x1=max(0,int(pts[:,0].min())); y1=max(0,int(pts[:,1].min()))
                     x2=min(w,int(pts[:,0].max())); y2=min(h,int(pts[:,1].max()))
                     if x2-x1 < 5 or y2-y1 < 5: continue
-                    # Merge repeated detections at approximately the same screen location.
                     key=(round(x1/w,2),round(y1/h,2),round(x2/w,2),round(y2/h,2))
                     if key not in found: found[key]={"text":txt,"box":(x1,y1,x2,y2),"count":0}
                     found[key]["count"]+=1
-            cap.release()
+                self.set_info(f"OCR 正在扫描视频：已检查 {sec+1} 秒位置的画面……")
+            if cap: cap.release(); cap=None
             self.detections=sorted(found.values(),key=lambda d:d["count"],reverse=True)
             self.win.after(0,self._show_detections)
         except Exception as e:
-            self.win.after(0,lambda: messagebox.showerror("识别失败",str(e),parent=self.win))
+            error_text = f"{type(e).__name__}: {e}"
+            self.win.after(0, lambda msg=error_text: messagebox.showerror("识别失败", msg, parent=self.win))
+            self.set_info("OCR 识别失败。请把错误窗口截图发给助手。")
+        finally:
+            if cap: cap.release()
+            self.detecting = False
+            self.win.after(0, lambda: self.detect_button.configure(state="normal"))
 
     def _show_detections(self):
         self.listbox.delete(0,"end")
@@ -114,19 +135,19 @@ class VideoWatermarkTool:
                 writer.write(frame); n+=1
                 if n%10==0:self.win.after(0,lambda n=n,t=total:self.info.set(f"正在修复视频：{n}/{t} 帧（{n*100//t}%）"))
             cap.release(); writer.release()
-            # Mux the original audio back in when ffmpeg is available.
             try:
                 import imageio_ffmpeg
                 ffmpeg=imageio_ffmpeg.get_ffmpeg_exe()
                 subprocess.run([ffmpeg,"-y","-i",tmp,"-i",self.path,"-map","0:v:0","-map","1:a?","-c:v","libx264","-preset","ultrafast","-crf","20","-c:a","aac","-shortest",out],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             except Exception:
                 os.replace(tmp,out); tmp=None
-                self.win.after(0,lambda:self.info.set("视频已导出，但未能合并原音频（请检查 ffmpeg 日志/格式）。"))
+                self.win.after(0,lambda:self.info.set("视频已导出，但未能合并原音频。"))
                 return
             self.win.after(0,lambda:messagebox.showinfo("完成","视频修复完成，已尽量保留原声音：\n"+out,parent=self.win))
             self.win.after(0,lambda:self.info.set("处理完成。"))
         except Exception as e:
-            self.win.after(0,lambda:messagebox.showerror("处理失败",str(e),parent=self.win))
+            error_text=f"{type(e).__name__}: {e}"
+            self.win.after(0,lambda msg=error_text:messagebox.showerror("处理失败",msg,parent=self.win))
         finally:
             if tmp and os.path.exists(tmp):
                 try:os.remove(tmp)
