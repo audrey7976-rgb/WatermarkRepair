@@ -23,12 +23,13 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
+          pip install torch==2.5.1+cpu torchvision==0.20.1+cpu --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements-ai.txt
           pip install pyinstaller
 
       - name: Build EXE
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name WatermarkRepairAI --hidden-import video_ai --collect-all onnxruntime --collect-all easyocr --collect-all imageio_ffmpeg main_ai.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name WatermarkRepairAI --hidden-import video_ai --collect-all torch --collect-all torchvision --collect-all onnxruntime --collect-all easyocr --collect-all imageio_ffmpeg main_ai.py
 
       - name: Upload EXE
         uses: actions/upload-artifact@v4
