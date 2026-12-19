@@ -58,6 +58,12 @@ class VideoWatermarkTool:
         cap = None
         try:
             self.set_info("正在加载 OCR 程序组件……")
+            # Ensure frozen builds can locate a trusted CA bundle when EasyOCR downloads models.
+            import certifi
+            ca_bundle = certifi.where()
+            os.environ["SSL_CERT_FILE"] = ca_bundle
+            os.environ["REQUESTS_CA_BUNDLE"] = ca_bundle
+            os.environ["CURL_CA_BUNDLE"] = ca_bundle
             import easyocr
             if self.reader is None:
                 model_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "WatermarkRepair" / "ocr_models"
